@@ -192,4 +192,115 @@ void main() {
     hostBt.dispose();
     guestBt.dispose();
   });
+
+  test('All 4 new game generators return valid deterministic data', () {
+    final stroop = generateStroopQuestions(10);
+    expect(stroop.length, 10);
+    for (final q in stroop) {
+      expect(q.wordIndex, inInclusiveRange(0, 3));
+      expect(q.inkIndex, inInclusiveRange(0, 3));
+    }
+
+    final spawns = generateTargetSpawns(15);
+    expect(spawns.length, 15);
+    for (final s in spawns) {
+      expect(s.cell, inInclusiveRange(0, 11));
+    }
+
+    final board = generateNumberOrderBoard();
+    expect(board.length, 12);
+    expect(board.toSet().length, 12);
+
+    final compares = generateCompareQuestions(10);
+    expect(compares.length, 10);
+    for (final cq in compares) {
+      expect(cq.winner, inInclusiveRange(-1, 1));
+    }
+  });
+
+  test('Stroop Clash awards round to first player hitting 6 correct ink taps', () {
+    final transport = FakeP2pTransport();
+    final c = MatchController(ble: transport);
+    c.playMode = PlayMode.sameDevice;
+    c.currentGame = MiniGameType.stroopClash;
+    c.phase = MatchPhase.playing;
+    c.roundNumber = 1;
+    c.stroopQuestions = List.generate(8, (i) => StroopQuestion(wordIndex: 0, inkIndex: i % 4));
+
+    for (var i = 0; i < MatchController.stroopTargetScore; i++) {
+      c.answerStroop(MatchSide.host, i % 4);
+    }
+    expect(c.phase, MatchPhase.roundOver);
+    expect(c.hostScore, 1);
+    expect(c.lastRoundResult?.winner, MatchSide.host);
+
+    c.dispose();
+    transport.dispose();
+  });
+
+  test('Target Hunt awards +2 for star and -1 for bomb', () {
+    final transport = FakeP2pTransport();
+    final c = MatchController(ble: transport);
+    c.playMode = PlayMode.sameDevice;
+    c.currentGame = MiniGameType.targetHunt;
+    c.phase = MatchPhase.playing;
+    c.roundNumber = 1;
+    c.targetSpawns = const [
+      TargetSpawn(cell: 2, kind: TargetKind.star),
+      TargetSpawn(cell: 5, kind: TargetKind.bomb),
+      TargetSpawn(cell: 7, kind: TargetKind.normal),
+    ];
+
+    c.tapTargetCell(MatchSide.host, 2);
+    expect(c.hostTargetScore, 2);
+    c.tapTargetCell(MatchSide.host, 5);
+    expect(c.hostTargetScore, 1);
+    c.tapTargetCell(MatchSide.host, 7);
+    expect(c.hostTargetScore, 2);
+
+    c.dispose();
+    transport.dispose();
+  });
+
+  test('Number Order completes and wins when 1..12 tapped in order', () {
+    final transport = FakeP2pTransport();
+    final c = MatchController(ble: transport);
+    c.playMode = PlayMode.sameDevice;
+    c.currentGame = MiniGameType.numberOrder;
+    c.phase = MatchPhase.playing;
+    c.roundNumber = 1;
+    c.orderBoard = generateNumberOrderBoard();
+
+    for (var n = 1; n <= 12; n++) {
+      c.tapOrderNumber(MatchSide.guest, n);
+    }
+    expect(c.phase, MatchPhase.roundOver);
+    expect(c.guestScore, 1);
+    expect(c.lastRoundResult?.winner, MatchSide.guest);
+
+    c.dispose();
+    transport.dispose();
+  });
+
+  test('Higher or Lower wins round after 6 correct comparisons', () {
+    final transport = FakeP2pTransport();
+    final c = MatchController(ble: transport);
+    c.playMode = PlayMode.sameDevice;
+    c.currentGame = MiniGameType.higherOrLower;
+    c.phase = MatchPhase.playing;
+    c.roundNumber = 1;
+    c.compareQuestions = List.generate(
+      8,
+      (_) => const CompareQuestion(leftLabel: '10', rightLabel: '15', leftValue: 10, rightValue: 15),
+    );
+
+    for (var i = 0; i < MatchController.compareTargetScore; i++) {
+      c.answerCompare(MatchSide.host, 1);
+    }
+    expect(c.phase, MatchPhase.roundOver);
+    expect(c.hostScore, 1);
+
+    c.dispose();
+    transport.dispose();
+  });
 }

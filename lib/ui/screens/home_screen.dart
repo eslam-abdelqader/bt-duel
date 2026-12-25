@@ -383,7 +383,7 @@ class HomeScreen extends StatelessWidget {
 
                   // Mini-games showcase / quick practice
                   const Text(
-                    'التحديات الـ 4 (اضغط للتدريب السريع)',
+                    'التحديات الـ 8 (اضغط للتدريب السريع)',
                     style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 16,

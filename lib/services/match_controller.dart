@@ -48,7 +48,95 @@ List<MathQuestion> generateMathQuestions(int count, {Random? random}) {
   return list;
 }
 
-/// Authoritative match state machine coordinating Bluetooth P2P, Same-Device, and Bot duels.
+/// Generates Stroop color-clash prompts where the ink color usually conflicts with the word.
+List<StroopQuestion> generateStroopQuestions(int count, {Random? random}) {
+  final rng = random ?? Random();
+  final list = <StroopQuestion>[];
+  for (var i = 0; i < count; i++) {
+    final word = rng.nextInt(4);
+    var ink = rng.nextInt(4);
+    // 85% chance of conflicting ink so it stays genuinely tricky
+    if (ink == word && rng.nextDouble() < 0.85) {
+      ink = (ink + 1 + rng.nextInt(3)) % 4;
+    }
+    list.add(StroopQuestion(wordIndex: word, inkIndex: ink));
+  }
+  return list;
+}
+
+/// Generates a deterministic list of Target Hunt spawns on a 12-cell (4x3) grid.
+List<TargetSpawn> generateTargetSpawns(int count, {Random? random}) {
+  final rng = random ?? Random();
+  final list = <TargetSpawn>[];
+  int? lastCell;
+  for (var i = 0; i < count; i++) {
+    var cell = rng.nextInt(12);
+    if (cell == lastCell) {
+      cell = (cell + 1 + rng.nextInt(11)) % 12;
+    }
+    lastCell = cell;
+    final roll = rng.nextDouble();
+    final kind = roll < 0.22
+        ? TargetKind.bomb
+        : (roll < 0.42 ? TargetKind.star : TargetKind.normal);
+    list.add(TargetSpawn(cell: cell, kind: kind));
+  }
+  return list;
+}
+
+/// Generates a shuffled 1..12 grid for the Number Order speed race.
+List<int> generateNumberOrderBoard({Random? random}) {
+  final rng = random ?? Random();
+  final board = List<int>.generate(12, (i) => i + 1);
+  board.shuffle(rng);
+  return board;
+}
+
+/// Generates comparison pairs mixing numbers and quick mental-math expressions.
+List<CompareQuestion> generateCompareQuestions(int count, {Random? random}) {
+  final rng = random ?? Random();
+  final list = <CompareQuestion>[];
+
+  (String, int) makeTerm(int level) {
+    final roll = rng.nextInt(level < 2 ? 2 : 3);
+    if (roll == 0) {
+      final a = 8 + rng.nextInt(25 + level * 2);
+      final b = 6 + rng.nextInt(20 + level * 2);
+      return ('$a + $b', a + b);
+    } else if (roll == 1) {
+      final a = 24 + rng.nextInt(35 + level * 3);
+      final b = 5 + rng.nextInt(18 + level * 2);
+      return ('$a - $b', a - b);
+    } else {
+      final a = 3 + rng.nextInt(7);
+      final b = 3 + rng.nextInt(8);
+      return ('$a × $b', a * b);
+    }
+  }
+
+  for (var i = 0; i < count; i++) {
+    final left = makeTerm(i);
+    var right = makeTerm(i);
+    // Keep values close for excitement; allow ~12% true equal pairs as a trap!
+    final wantEqual = i >= 2 && rng.nextDouble() < 0.12;
+    if (wantEqual) {
+      final split = 3 + rng.nextInt((left.$2 ~/ 2).clamp(2, 20));
+      right = ('$split + ${left.$2 - split}', left.$2);
+    } else if (left.$2 == right.$2) {
+      right = ('${right.$1} + 1', right.$2 + 1);
+    }
+    list.add(CompareQuestion(
+      leftLabel: left.$1,
+      rightLabel: right.$1,
+      leftValue: left.$2,
+      rightValue: right.$2,
+    ));
+  }
+  return list;
+}
+
+/// Authoritative match state machine coordinating Bluetooth P2P, Same-Device, and Bot duels
+/// across all 8 competitive mini-games.
 class MatchController extends ChangeNotifier {
   MatchController({
     required this.ble,
@@ -108,7 +196,7 @@ class MatchController extends ChangeNotifier {
   Timer? _botTimer;
   Timer? _tugFlushTimer;
 
-  // --- Quick Reflex state ---
+  // --- 1) Quick Reflex state ---
   bool reflexGreen = false;
   int? _reflexGreenEpochMs;
   int? hostReflexMs;
@@ -117,7 +205,7 @@ class MatchController extends ChangeNotifier {
   bool guestReflexEarly = false;
   bool _reflexResolved = false;
 
-  // --- Fast Math state ---
+  // --- 2) Fast Math state ---
   static const int mathTargetScore = 5;
   static const int mathDurationSec = 25;
   List<MathQuestion> mathQuestions = [];
@@ -129,14 +217,14 @@ class MatchController extends ChangeNotifier {
   bool hostMathLocked = false;
   bool guestMathLocked = false;
 
-  // --- Tug of War state ---
+  // --- 3) Tug of War state ---
   static const double tugDurationSec = 18.0;
   double tugPosition = 0; // -100 = host wins, +100 = guest wins
   double tugSecondsLeft = tugDurationSec;
   bool tugSurgeActive = false;
   int _pendingGuestTugDelta = 0;
 
-  // --- Color Memory state ---
+  // --- 4) Color Memory state ---
   static const int memoryStartLen = 3;
   static const int memoryMaxLen = 7;
   List<int> memorySequence = [];
@@ -152,6 +240,51 @@ class MatchController extends ChangeNotifier {
   int? guestMemLitPad;
   Timer? _hostMemSeqTimer;
   Timer? _guestMemSeqTimer;
+
+  // --- 5) Stroop Color Clash state ---
+  static const int stroopTargetScore = 6;
+  static const int stroopDurationSec = 24;
+  List<StroopQuestion> stroopQuestions = [];
+  int hostStroopIndex = 0;
+  int guestStroopIndex = 0;
+  int hostStroopScore = 0;
+  int guestStroopScore = 0;
+  int stroopSecondsLeft = stroopDurationSec;
+  bool hostStroopLocked = false;
+  bool guestStroopLocked = false;
+
+  // --- 6) Target Hunt state ---
+  static const int targetGoalScore = 12;
+  static const int targetDurationSec = 20;
+  List<TargetSpawn> targetSpawns = [];
+  int hostTargetIdx = 0;
+  int guestTargetIdx = 0;
+  int hostTargetScore = 0;
+  int guestTargetScore = 0;
+  int targetSecondsLeft = targetDurationSec;
+  bool hostTargetFlashBad = false;
+  bool guestTargetFlashBad = false;
+
+  // --- 7) Number Order (1..12) state ---
+  static const int orderMaxNumber = 12;
+  List<int> orderBoard = [];
+  int hostOrderNext = 1;
+  int guestOrderNext = 1;
+  bool hostOrderWrong = false;
+  bool guestOrderWrong = false;
+  int? _orderStartEpochMs;
+
+  // --- 8) Higher or Lower state ---
+  static const int compareTargetScore = 6;
+  static const int compareDurationSec = 24;
+  List<CompareQuestion> compareQuestions = [];
+  int hostCompareIndex = 0;
+  int guestCompareIndex = 0;
+  int hostCompareScore = 0;
+  int guestCompareScore = 0;
+  int compareSecondsLeft = compareDurationSec;
+  bool hostCompareLocked = false;
+  bool guestCompareLocked = false;
 
   bool get isHost => playMode != PlayMode.bluetooth || localRole == PlayerRole.host;
   bool get isGuest => playMode == PlayMode.bluetooth && localRole == PlayerRole.guest;
@@ -193,7 +326,7 @@ class MatchController extends ChangeNotifier {
 
   void toggleGameInPlaylist(MiniGameType game) {
     if (playlist.contains(game)) {
-      if (playlist.length <= 1) return; // Always keep at least 1 game
+      if (playlist.length <= 1) return;
       playlist.remove(game);
     } else {
       playlist.add(game);
@@ -354,7 +487,6 @@ class MatchController extends ChangeNotifier {
 
   // region Match Orchestration
 
-  /// Starts a new match in Same-Device or Bot mode, or Host-initiated BT mode.
   void startMatch({PlayMode? mode, MiniGameType? singleGame}) {
     if (mode != null) playMode = mode;
     if (mode == PlayMode.sameDevice || mode == PlayMode.vsBot) {
@@ -419,15 +551,19 @@ class MatchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<MiniGameType> _shuffledMatchOrder = [];
+
   MiniGameType _pickGameForRound(int roundIdx) {
     final pool = playlist.isEmpty ? MiniGameType.values : playlist;
-    // Rotate cleanly through chosen mini-games; if tied at match point, pick Reflex!
+    if (roundIdx == 1 || _shuffledMatchOrder.isEmpty) {
+      _shuffledMatchOrder = List.of(pool)..shuffle(_rng);
+    }
     if (hostScore == targetWins - 1 &&
         guestScore == targetWins - 1 &&
         pool.contains(MiniGameType.quickReflex)) {
       return MiniGameType.quickReflex;
     }
-    return pool[(roundIdx - 1) % pool.length];
+    return _shuffledMatchOrder[(roundIdx - 1) % _shuffledMatchOrder.length];
   }
 
   void _startNextRoundAsHost() {
@@ -437,12 +573,34 @@ class MatchController extends ChangeNotifier {
     lastRoundResult = null;
 
     final prepData = <String, dynamic>{};
-    if (currentGame == MiniGameType.fastMath) {
-      mathQuestions = generateMathQuestions(14, random: _rng);
-      prepData['qs'] = mathQuestions.map((q) => q.toJson()).toList();
-    } else if (currentGame == MiniGameType.colorMemory) {
-      memorySequence = List.generate(memoryMaxLen, (_) => _rng.nextInt(4));
-      prepData['seq'] = memorySequence;
+    switch (currentGame) {
+      case MiniGameType.fastMath:
+        mathQuestions = generateMathQuestions(14, random: _rng);
+        prepData['qs'] = mathQuestions.map((q) => q.toJson()).toList();
+        break;
+      case MiniGameType.colorMemory:
+        memorySequence = List.generate(memoryMaxLen, (_) => _rng.nextInt(4));
+        prepData['seq'] = memorySequence;
+        break;
+      case MiniGameType.stroopClash:
+        stroopQuestions = generateStroopQuestions(16, random: _rng);
+        prepData['sq'] = stroopQuestions.map((q) => q.toJson()).toList();
+        break;
+      case MiniGameType.targetHunt:
+        targetSpawns = generateTargetSpawns(30, random: _rng);
+        prepData['tg'] = targetSpawns.map((s) => s.toJson()).toList();
+        break;
+      case MiniGameType.numberOrder:
+        orderBoard = generateNumberOrderBoard(random: _rng);
+        prepData['ob'] = orderBoard;
+        break;
+      case MiniGameType.higherOrLower:
+        compareQuestions = generateCompareQuestions(16, random: _rng);
+        prepData['cq'] = compareQuestions.map((q) => q.toJson()).toList();
+        break;
+      case MiniGameType.quickReflex:
+      case MiniGameType.tugOfWar:
+        break;
     }
 
     _resetStateForCurrentGame();
@@ -487,7 +645,7 @@ class MatchController extends ChangeNotifier {
   }
 
   void _resetStateForCurrentGame() {
-    // Reflex
+    // 1) Reflex
     reflexGreen = false;
     _reflexGreenEpochMs = null;
     hostReflexMs = null;
@@ -496,7 +654,7 @@ class MatchController extends ChangeNotifier {
     guestReflexEarly = false;
     _reflexResolved = false;
 
-    // Math
+    // 2) Math
     hostMathIndex = 0;
     guestMathIndex = 0;
     hostMathScore = 0;
@@ -505,13 +663,13 @@ class MatchController extends ChangeNotifier {
     hostMathLocked = false;
     guestMathLocked = false;
 
-    // Tug
+    // 3) Tug
     tugPosition = 0;
     tugSecondsLeft = tugDurationSec;
     tugSurgeActive = false;
     _pendingGuestTugDelta = 0;
 
-    // Memory
+    // 4) Memory
     hostMemTargetLen = memoryStartLen;
     guestMemTargetLen = memoryStartLen;
     hostMemStep = 0;
@@ -522,6 +680,40 @@ class MatchController extends ChangeNotifier {
     guestMemShowing = false;
     hostMemLitPad = null;
     guestMemLitPad = null;
+
+    // 5) Stroop
+    hostStroopIndex = 0;
+    guestStroopIndex = 0;
+    hostStroopScore = 0;
+    guestStroopScore = 0;
+    stroopSecondsLeft = stroopDurationSec;
+    hostStroopLocked = false;
+    guestStroopLocked = false;
+
+    // 6) Target Hunt
+    hostTargetIdx = 0;
+    guestTargetIdx = 0;
+    hostTargetScore = 0;
+    guestTargetScore = 0;
+    targetSecondsLeft = targetDurationSec;
+    hostTargetFlashBad = false;
+    guestTargetFlashBad = false;
+
+    // 7) Number Order
+    hostOrderNext = 1;
+    guestOrderNext = 1;
+    hostOrderWrong = false;
+    guestOrderWrong = false;
+    _orderStartEpochMs = null;
+
+    // 8) Higher or Lower
+    hostCompareIndex = 0;
+    guestCompareIndex = 0;
+    hostCompareScore = 0;
+    guestCompareScore = 0;
+    compareSecondsLeft = compareDurationSec;
+    hostCompareLocked = false;
+    guestCompareLocked = false;
   }
 
   void _beginPlayingCurrentGame() {
@@ -553,6 +745,22 @@ class MatchController extends ChangeNotifier {
         } else if (playMode == PlayMode.vsBot) {
           _scheduleBotMemoryLevel();
         }
+        break;
+      case MiniGameType.stroopClash:
+        _startStroopTimer();
+        if (playMode == PlayMode.vsBot) _scheduleBotStroop();
+        break;
+      case MiniGameType.targetHunt:
+        _startTargetTimer();
+        if (playMode == PlayMode.vsBot) _scheduleBotTarget();
+        break;
+      case MiniGameType.numberOrder:
+        _orderStartEpochMs = DateTime.now().millisecondsSinceEpoch;
+        if (playMode == PlayMode.vsBot) _scheduleBotOrder();
+        break;
+      case MiniGameType.higherOrLower:
+        _startCompareTimer();
+        if (playMode == PlayMode.vsBot) _scheduleBotCompare();
         break;
     }
   }
@@ -858,18 +1066,16 @@ class MatchController extends ChangeNotifier {
 
   void _startTugLoop() {
     _gameLoopTimer?.cancel();
-    var ticks = 0;
     _gameLoopTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (phase != MatchPhase.playing || currentGame != MiniGameType.tugOfWar) {
         timer.cancel();
         return;
       }
-      ticks += 1;
       tugSecondsLeft = (tugSecondsLeft - 0.1).clamp(0, tugDurationSec);
       final elapsed = tugDurationSec - tugSecondsLeft;
       tugSurgeActive = (elapsed >= 4.5 && elapsed <= 7.5) || (elapsed >= 11.0 && elapsed <= 14.0);
 
-      if (isHost && playMode == PlayMode.bluetooth && ticks % 1 == 0) {
+      if (isHost && playMode == PlayMode.bluetooth) {
         ble.send(GamePacket(type: PacketTypes.tugState, payload: {
           'p': tugPosition.round(),
           's': tugSurgeActive,
@@ -923,7 +1129,6 @@ class MatchController extends ChangeNotifier {
     if (playMode == PlayMode.bluetooth && isGuest) {
       final step = tugSurgeActive ? 2 : 1;
       _pendingGuestTugDelta += step;
-      // Optimistic local feedback for snappy feel
       tugPosition = (tugPosition + step * 5.0).clamp(-100.0, 100.0);
       notifyListeners();
       return;
@@ -1069,7 +1274,6 @@ class MatchController extends ChangeNotifier {
     final targetLen = side == MatchSide.host ? hostMemTargetLen : guestMemTargetLen;
     final expected = memorySequence[step];
 
-    // Flash pad briefly
     if (side == MatchSide.host) {
       hostMemLitPad = padIndex;
       Timer(const Duration(milliseconds: 150), () {
@@ -1212,6 +1416,524 @@ class MatchController extends ChangeNotifier {
 
   // endregion
 
+  // region 5) Stroop Color Clash
+
+  void _startStroopTimer() {
+    _gameLoopTimer?.cancel();
+    _gameLoopTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.stroopClash) {
+        timer.cancel();
+        return;
+      }
+      stroopSecondsLeft -= 1;
+      if (stroopSecondsLeft <= 0) {
+        timer.cancel();
+        if (isHost) {
+          final winner = hostStroopScore > guestStroopScore
+              ? MatchSide.host
+              : (guestStroopScore > hostStroopScore ? MatchSide.guest : MatchSide.draw);
+          _finishRound(RoundResult(
+            roundNumber: roundNumber,
+            game: MiniGameType.stroopClash,
+            winner: winner,
+            reason: winner == MatchSide.draw
+                ? 'تعادل في الألوان المخادعة ($hostStroopScore - $guestStroopScore)!'
+                : 'انتهى الوقت! النتيجة $hostStroopScore - $guestStroopScore',
+            hostDetail: '$hostStroopScore صح',
+            guestDetail: '$guestStroopScore صح',
+          ));
+        }
+      } else {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _scheduleBotStroop() {
+    final delayMs = switch (difficulty) {
+      Difficulty.easy => 2400 + _rng.nextInt(1200),
+      Difficulty.medium => 1550 + _rng.nextInt(800),
+      Difficulty.hard => 950 + _rng.nextInt(550),
+    };
+    _botTimer?.cancel();
+    _botTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.stroopClash) return;
+      final q = stroopQuestions[guestStroopIndex % stroopQuestions.length];
+      final okChance = switch (difficulty) {
+        Difficulty.easy => 0.7,
+        Difficulty.medium => 0.84,
+        Difficulty.hard => 0.94,
+      };
+      final chosen = _rng.nextDouble() < okChance ? q.inkIndex : (q.inkIndex + 1) % 4;
+      answerStroop(MatchSide.guest, chosen);
+      if (phase == MatchPhase.playing && currentGame == MiniGameType.stroopClash) {
+        _scheduleBotStroop();
+      }
+    });
+  }
+
+  void answerStroop(MatchSide side, int inkColorIndex) {
+    if (phase != MatchPhase.playing || currentGame != MiniGameType.stroopClash) return;
+    final locked = side == MatchSide.host ? hostStroopLocked : guestStroopLocked;
+    if (locked || stroopQuestions.isEmpty) return;
+
+    final idx = side == MatchSide.host ? hostStroopIndex : guestStroopIndex;
+    final q = stroopQuestions[idx % stroopQuestions.length];
+    final ok = inkColorIndex == q.inkIndex;
+
+    if (ok) {
+      _hapticLight();
+      if (side == MatchSide.host) {
+        hostStroopScore += 1;
+        hostStroopIndex = (hostStroopIndex + 1) % stroopQuestions.length;
+      } else {
+        guestStroopScore += 1;
+        guestStroopIndex = (guestStroopIndex + 1) % stroopQuestions.length;
+      }
+    } else {
+      _hapticHeavy();
+      if (side == MatchSide.host) {
+        hostStroopLocked = true;
+        Timer(const Duration(milliseconds: 900), () {
+          hostStroopLocked = false;
+          notifyListeners();
+        });
+      } else {
+        guestStroopLocked = true;
+        Timer(const Duration(milliseconds: 900), () {
+          guestStroopLocked = false;
+          notifyListeners();
+        });
+      }
+    }
+
+    if (playMode == PlayMode.bluetooth && isGuest) {
+      ble.send(GamePacket(type: PacketTypes.stroopProgress, payload: {
+        'sc': guestStroopScore,
+        'qi': guestStroopIndex,
+      }));
+      notifyListeners();
+      return;
+    }
+
+    if (playMode == PlayMode.bluetooth && isHost) {
+      ble.send(GamePacket(type: PacketTypes.stroopState, payload: {
+        'hs': hostStroopScore,
+        'gs': guestStroopScore,
+      }));
+    }
+
+    _checkStroopWinner();
+    notifyListeners();
+  }
+
+  void _checkStroopWinner() {
+    if (!isHost) return;
+    if (hostStroopScore >= stroopTargetScore) {
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.stroopClash,
+        winner: MatchSide.host,
+        reason: '$hostDisplayName تفوّق في الألوان المخادعة! 🧠',
+        hostDetail: '$hostStroopScore/$stroopTargetScore',
+        guestDetail: '$guestStroopScore/$stroopTargetScore',
+      ));
+    } else if (guestStroopScore >= stroopTargetScore) {
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.stroopClash,
+        winner: MatchSide.guest,
+        reason: '$guestDisplayName تفوّق في الألوان المخادعة! 🧠',
+        hostDetail: '$hostStroopScore/$stroopTargetScore',
+        guestDetail: '$guestStroopScore/$stroopTargetScore',
+      ));
+    }
+  }
+
+  // endregion
+
+  // region 6) Target Hunt
+
+  void _startTargetTimer() {
+    _gameLoopTimer?.cancel();
+    _gameLoopTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.targetHunt) {
+        timer.cancel();
+        return;
+      }
+      targetSecondsLeft -= 1;
+      if (targetSecondsLeft <= 0) {
+        timer.cancel();
+        if (isHost) {
+          final winner = hostTargetScore > guestTargetScore
+              ? MatchSide.host
+              : (guestTargetScore > hostTargetScore ? MatchSide.guest : MatchSide.draw);
+          _finishRound(RoundResult(
+            roundNumber: roundNumber,
+            game: MiniGameType.targetHunt,
+            winner: winner,
+            reason: winner == MatchSide.draw
+                ? 'تعادل في اصطياد الأهداف ($hostTargetScore - $guestTargetScore)!'
+                : 'انتهى الوقت! النتيجة $hostTargetScore - $guestTargetScore',
+            hostDetail: '$hostTargetScore نقطة',
+            guestDetail: '$guestTargetScore نقطة',
+          ));
+        }
+      } else {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _scheduleBotTarget() {
+    final delayMs = switch (difficulty) {
+      Difficulty.easy => 1450 + _rng.nextInt(700),
+      Difficulty.medium => 950 + _rng.nextInt(500),
+      Difficulty.hard => 620 + _rng.nextInt(330),
+    };
+    _botTimer?.cancel();
+    _botTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.targetHunt) return;
+      if (targetSpawns.isNotEmpty) {
+        final spawn = targetSpawns[guestTargetIdx % targetSpawns.length];
+        if (spawn.kind == TargetKind.bomb) {
+          // Bot usually skips bombs cleanly
+          if (_rng.nextDouble() < 0.15) {
+            tapTargetCell(MatchSide.guest, spawn.cell);
+          } else {
+            guestTargetIdx = (guestTargetIdx + 1) % targetSpawns.length;
+            notifyListeners();
+          }
+        } else {
+          tapTargetCell(MatchSide.guest, spawn.cell);
+        }
+      }
+      if (phase == MatchPhase.playing && currentGame == MiniGameType.targetHunt) {
+        _scheduleBotTarget();
+      }
+    });
+  }
+
+  void skipTargetBomb(MatchSide side) {
+    if (phase != MatchPhase.playing || currentGame != MiniGameType.targetHunt) return;
+    if (targetSpawns.isEmpty) return;
+    final idx = side == MatchSide.host ? hostTargetIdx : guestTargetIdx;
+    final spawn = targetSpawns[idx % targetSpawns.length];
+    if (spawn.kind != TargetKind.bomb) return;
+    _hapticLight();
+    if (side == MatchSide.host) {
+      hostTargetIdx = (hostTargetIdx + 1) % targetSpawns.length;
+    } else {
+      guestTargetIdx = (guestTargetIdx + 1) % targetSpawns.length;
+    }
+    notifyListeners();
+  }
+
+  void tapTargetCell(MatchSide side, int cellIndex) {
+    if (phase != MatchPhase.playing || currentGame != MiniGameType.targetHunt) return;
+    if (targetSpawns.isEmpty) return;
+    final idx = side == MatchSide.host ? hostTargetIdx : guestTargetIdx;
+    final spawn = targetSpawns[idx % targetSpawns.length];
+    if (cellIndex != spawn.cell) return;
+
+    final delta = switch (spawn.kind) {
+      TargetKind.normal => 1,
+      TargetKind.star => 2,
+      TargetKind.bomb => -1,
+    };
+
+    if (delta < 0) {
+      _hapticHeavy();
+      if (side == MatchSide.host) {
+        hostTargetFlashBad = true;
+        Timer(const Duration(milliseconds: 300), () {
+          hostTargetFlashBad = false;
+          notifyListeners();
+        });
+      } else {
+        guestTargetFlashBad = true;
+        Timer(const Duration(milliseconds: 300), () {
+          guestTargetFlashBad = false;
+          notifyListeners();
+        });
+      }
+    } else {
+      _hapticLight();
+    }
+
+    if (side == MatchSide.host) {
+      hostTargetScore = (hostTargetScore + delta).clamp(0, 99);
+      hostTargetIdx = (hostTargetIdx + 1) % targetSpawns.length;
+    } else {
+      guestTargetScore = (guestTargetScore + delta).clamp(0, 99);
+      guestTargetIdx = (guestTargetIdx + 1) % targetSpawns.length;
+    }
+
+    if (playMode == PlayMode.bluetooth && isGuest) {
+      ble.send(GamePacket(type: PacketTypes.targetProgress, payload: {'sc': guestTargetScore}));
+      notifyListeners();
+      return;
+    }
+
+    if (playMode == PlayMode.bluetooth && isHost) {
+      ble.send(GamePacket(type: PacketTypes.targetState, payload: {
+        'hs': hostTargetScore,
+        'gs': guestTargetScore,
+      }));
+    }
+
+    _checkTargetWinner();
+    notifyListeners();
+  }
+
+  void _checkTargetWinner() {
+    if (!isHost) return;
+    if (hostTargetScore >= targetGoalScore) {
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.targetHunt,
+        winner: MatchSide.host,
+        reason: '$hostDisplayName جمع $hostTargetScore نقطة أولاً! 🎯',
+        hostDetail: '$hostTargetScore/$targetGoalScore',
+        guestDetail: '$guestTargetScore/$targetGoalScore',
+      ));
+    } else if (guestTargetScore >= targetGoalScore) {
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.targetHunt,
+        winner: MatchSide.guest,
+        reason: '$guestDisplayName جمع $guestTargetScore نقطة أولاً! 🎯',
+        hostDetail: '$hostTargetScore/$targetGoalScore',
+        guestDetail: '$guestTargetScore/$targetGoalScore',
+      ));
+    }
+  }
+
+  // endregion
+
+  // region 7) Number Order (1..12)
+
+  void _scheduleBotOrder() {
+    final stepMs = switch (difficulty) {
+      Difficulty.easy => 1250 + _rng.nextInt(550),
+      Difficulty.medium => 850 + _rng.nextInt(380),
+      Difficulty.hard => 530 + _rng.nextInt(260),
+    };
+    _botTimer?.cancel();
+    _botTimer = Timer(Duration(milliseconds: stepMs), () {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.numberOrder) return;
+      tapOrderNumber(MatchSide.guest, guestOrderNext);
+      if (phase == MatchPhase.playing && currentGame == MiniGameType.numberOrder) {
+        _scheduleBotOrder();
+      }
+    });
+  }
+
+  void tapOrderNumber(MatchSide side, int number) {
+    if (phase != MatchPhase.playing || currentGame != MiniGameType.numberOrder) return;
+    final expected = side == MatchSide.host ? hostOrderNext : guestOrderNext;
+    if (number != expected) {
+      _hapticHeavy();
+      if (side == MatchSide.host) {
+        hostOrderWrong = true;
+        Timer(const Duration(milliseconds: 280), () {
+          hostOrderWrong = false;
+          notifyListeners();
+        });
+      } else {
+        guestOrderWrong = true;
+        Timer(const Duration(milliseconds: 280), () {
+          guestOrderWrong = false;
+          notifyListeners();
+        });
+      }
+      notifyListeners();
+      return;
+    }
+
+    _hapticLight();
+    final finished = expected >= orderMaxNumber;
+    final elapsedMs = ((DateTime.now().millisecondsSinceEpoch - (_orderStartEpochMs ?? DateTime.now().millisecondsSinceEpoch)))
+        .clamp(100, 99999);
+
+    if (side == MatchSide.host) {
+      hostOrderNext = expected + 1;
+    } else {
+      guestOrderNext = expected + 1;
+    }
+
+    if (playMode == PlayMode.bluetooth && isGuest) {
+      ble.send(GamePacket(type: PacketTypes.orderProgress, payload: {
+        'nx': guestOrderNext,
+        'd': finished,
+        'ms': elapsedMs,
+      }));
+      notifyListeners();
+      return;
+    }
+
+    if (playMode == PlayMode.bluetooth && isHost) {
+      ble.send(GamePacket(type: PacketTypes.orderState, payload: {
+        'hn': hostOrderNext,
+        'gn': guestOrderNext,
+      }));
+    }
+
+    if (finished && isHost) {
+      final secs = (elapsedMs / 1000).toStringAsFixed(1);
+      final name = side == MatchSide.host ? hostDisplayName : guestDisplayName;
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.numberOrder,
+        winner: side,
+        reason: '$name رتّب من 1 لـ 12 في $secs ثانية! 🔢',
+        hostDetail: side == MatchSide.host ? '${secs}s' : '${hostOrderNext - 1}/12',
+        guestDetail: side == MatchSide.guest ? '${secs}s' : '${guestOrderNext - 1}/12',
+      ));
+      return;
+    }
+    notifyListeners();
+  }
+
+  // endregion
+
+  // region 8) Higher or Lower
+
+  void _startCompareTimer() {
+    _gameLoopTimer?.cancel();
+    _gameLoopTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.higherOrLower) {
+        timer.cancel();
+        return;
+      }
+      compareSecondsLeft -= 1;
+      if (compareSecondsLeft <= 0) {
+        timer.cancel();
+        if (isHost) {
+          final winner = hostCompareScore > guestCompareScore
+              ? MatchSide.host
+              : (guestCompareScore > hostCompareScore ? MatchSide.guest : MatchSide.draw);
+          _finishRound(RoundResult(
+            roundNumber: roundNumber,
+            game: MiniGameType.higherOrLower,
+            winner: winner,
+            reason: winner == MatchSide.draw
+                ? 'تعادل في أكبر قيمة ($hostCompareScore - $guestCompareScore)!'
+                : 'انتهى الوقت! النتيجة $hostCompareScore - $guestCompareScore',
+            hostDetail: '$hostCompareScore صح',
+            guestDetail: '$guestCompareScore صح',
+          ));
+        }
+      } else {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _scheduleBotCompare() {
+    final delayMs = switch (difficulty) {
+      Difficulty.easy => 2700 + _rng.nextInt(1300),
+      Difficulty.medium => 1750 + _rng.nextInt(900),
+      Difficulty.hard => 1100 + _rng.nextInt(600),
+    };
+    _botTimer?.cancel();
+    _botTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (phase != MatchPhase.playing || currentGame != MiniGameType.higherOrLower) return;
+      final q = compareQuestions[guestCompareIndex % compareQuestions.length];
+      final okChance = switch (difficulty) {
+        Difficulty.easy => 0.68,
+        Difficulty.medium => 0.82,
+        Difficulty.hard => 0.92,
+      };
+      final choice = _rng.nextDouble() < okChance ? q.winner : (q.winner == 1 ? -1 : 1);
+      answerCompare(MatchSide.guest, choice);
+      if (phase == MatchPhase.playing && currentGame == MiniGameType.higherOrLower) {
+        _scheduleBotCompare();
+      }
+    });
+  }
+
+  /// [choice]: -1 = left greater, 0 = equal, 1 = right greater.
+  void answerCompare(MatchSide side, int choice) {
+    if (phase != MatchPhase.playing || currentGame != MiniGameType.higherOrLower) return;
+    final locked = side == MatchSide.host ? hostCompareLocked : guestCompareLocked;
+    if (locked || compareQuestions.isEmpty) return;
+
+    final idx = side == MatchSide.host ? hostCompareIndex : guestCompareIndex;
+    final q = compareQuestions[idx % compareQuestions.length];
+    final ok = choice == q.winner;
+
+    if (ok) {
+      _hapticLight();
+      if (side == MatchSide.host) {
+        hostCompareScore += 1;
+        hostCompareIndex = (hostCompareIndex + 1) % compareQuestions.length;
+      } else {
+        guestCompareScore += 1;
+        guestCompareIndex = (guestCompareIndex + 1) % compareQuestions.length;
+      }
+    } else {
+      _hapticHeavy();
+      if (side == MatchSide.host) {
+        hostCompareLocked = true;
+        Timer(const Duration(milliseconds: 950), () {
+          hostCompareLocked = false;
+          notifyListeners();
+        });
+      } else {
+        guestCompareLocked = true;
+        Timer(const Duration(milliseconds: 950), () {
+          guestCompareLocked = false;
+          notifyListeners();
+        });
+      }
+    }
+
+    if (playMode == PlayMode.bluetooth && isGuest) {
+      ble.send(GamePacket(type: PacketTypes.compareProgress, payload: {
+        'sc': guestCompareScore,
+        'qi': guestCompareIndex,
+      }));
+      notifyListeners();
+      return;
+    }
+
+    if (playMode == PlayMode.bluetooth && isHost) {
+      ble.send(GamePacket(type: PacketTypes.compareState, payload: {
+        'hs': hostCompareScore,
+        'gs': guestCompareScore,
+      }));
+    }
+
+    _checkCompareWinner();
+    notifyListeners();
+  }
+
+  void _checkCompareWinner() {
+    if (!isHost) return;
+    if (hostCompareScore >= compareTargetScore) {
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.higherOrLower,
+        winner: MatchSide.host,
+        reason: '$hostDisplayName حسم تحدي أكبر قيمة! ⚖️',
+        hostDetail: '$hostCompareScore/$compareTargetScore',
+        guestDetail: '$guestCompareScore/$compareTargetScore',
+      ));
+    } else if (guestCompareScore >= compareTargetScore) {
+      _finishRound(RoundResult(
+        roundNumber: roundNumber,
+        game: MiniGameType.higherOrLower,
+        winner: MatchSide.guest,
+        reason: '$guestDisplayName حسم تحدي أكبر قيمة! ⚖️',
+        hostDetail: '$hostCompareScore/$compareTargetScore',
+        guestDetail: '$guestCompareScore/$compareTargetScore',
+      ));
+    }
+  }
+
+  // endregion
+
   // region Incoming BLE Packets
 
   void _onPacket(GamePacket packet) {
@@ -1278,6 +2000,20 @@ class MatchController extends ChangeNotifier {
                 .toList();
           } else if (currentGame == MiniGameType.colorMemory && data['seq'] is List) {
             memorySequence = (data['seq'] as List).map((e) => (e as num).toInt()).toList();
+          } else if (currentGame == MiniGameType.stroopClash && data['sq'] is List) {
+            stroopQuestions = (data['sq'] as List)
+                .map((e) => StroopQuestion.fromJson((e as Map).cast<String, dynamic>()))
+                .toList();
+          } else if (currentGame == MiniGameType.targetHunt && data['tg'] is List) {
+            targetSpawns = (data['tg'] as List)
+                .map((e) => TargetSpawn.fromJson((e as Map).cast<String, dynamic>()))
+                .toList();
+          } else if (currentGame == MiniGameType.numberOrder && data['ob'] is List) {
+            orderBoard = (data['ob'] as List).map((e) => (e as num).toInt()).toList();
+          } else if (currentGame == MiniGameType.higherOrLower && data['cq'] is List) {
+            compareQuestions = (data['cq'] as List)
+                .map((e) => CompareQuestion.fromJson((e as Map).cast<String, dynamic>()))
+                .toList();
           }
           lastRoundResult = null;
           phase = MatchPhase.countdown;
@@ -1320,10 +2056,8 @@ class MatchController extends ChangeNotifier {
 
       case PacketTypes.mathAnswer:
         if (isHost && currentGame == MiniGameType.fastMath) {
-          final sc = (p['sc'] as num?)?.toInt() ?? guestMathScore;
-          final qi = (p['qi'] as num?)?.toInt() ?? guestMathIndex;
-          guestMathScore = sc;
-          guestMathIndex = qi;
+          guestMathScore = (p['sc'] as num?)?.toInt() ?? guestMathScore;
+          guestMathIndex = (p['qi'] as num?)?.toInt() ?? guestMathIndex;
           ble.send(GamePacket(type: PacketTypes.mathState, payload: {
             'hs': hostMathScore,
             'gs': guestMathScore,
@@ -1389,6 +2123,97 @@ class MatchController extends ChangeNotifier {
         if (isGuest) {
           hostMemTargetLen = (p['hl'] as num?)?.toInt() ?? hostMemTargetLen;
           hostMemFailed = p['hf'] == true;
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.stroopProgress:
+        if (isHost && currentGame == MiniGameType.stroopClash) {
+          guestStroopScore = (p['sc'] as num?)?.toInt() ?? guestStroopScore;
+          guestStroopIndex = (p['qi'] as num?)?.toInt() ?? guestStroopIndex;
+          ble.send(GamePacket(type: PacketTypes.stroopState, payload: {
+            'hs': hostStroopScore,
+            'gs': guestStroopScore,
+          }));
+          _checkStroopWinner();
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.stroopState:
+        if (isGuest) {
+          hostStroopScore = (p['hs'] as num?)?.toInt() ?? hostStroopScore;
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.targetProgress:
+        if (isHost && currentGame == MiniGameType.targetHunt) {
+          guestTargetScore = (p['sc'] as num?)?.toInt() ?? guestTargetScore;
+          ble.send(GamePacket(type: PacketTypes.targetState, payload: {
+            'hs': hostTargetScore,
+            'gs': guestTargetScore,
+          }));
+          _checkTargetWinner();
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.targetState:
+        if (isGuest) {
+          hostTargetScore = (p['hs'] as num?)?.toInt() ?? hostTargetScore;
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.orderProgress:
+        if (isHost && currentGame == MiniGameType.numberOrder) {
+          guestOrderNext = (p['nx'] as num?)?.toInt() ?? guestOrderNext;
+          final done = p['d'] == true;
+          final ms = (p['ms'] as num?)?.toInt() ?? 0;
+          if (done) {
+            final secs = (ms / 1000).toStringAsFixed(1);
+            _finishRound(RoundResult(
+              roundNumber: roundNumber,
+              game: MiniGameType.numberOrder,
+              winner: MatchSide.guest,
+              reason: '$guestDisplayName رتّب من 1 لـ 12 في $secs ثانية! 🔢',
+              hostDetail: '${hostOrderNext - 1}/12',
+              guestDetail: '${secs}s',
+            ));
+          } else {
+            ble.send(GamePacket(type: PacketTypes.orderState, payload: {
+              'hn': hostOrderNext,
+              'gn': guestOrderNext,
+            }));
+          }
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.orderState:
+        if (isGuest) {
+          hostOrderNext = (p['hn'] as num?)?.toInt() ?? hostOrderNext;
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.compareProgress:
+        if (isHost && currentGame == MiniGameType.higherOrLower) {
+          guestCompareScore = (p['sc'] as num?)?.toInt() ?? guestCompareScore;
+          guestCompareIndex = (p['qi'] as num?)?.toInt() ?? guestCompareIndex;
+          ble.send(GamePacket(type: PacketTypes.compareState, payload: {
+            'hs': hostCompareScore,
+            'gs': guestCompareScore,
+          }));
+          _checkCompareWinner();
+          notifyListeners();
+        }
+        break;
+
+      case PacketTypes.compareState:
+        if (isGuest) {
+          hostCompareScore = (p['hs'] as num?)?.toInt() ?? hostCompareScore;
           notifyListeners();
         }
         break;

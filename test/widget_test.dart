@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'match_controller_test.dart';
 
 void main() {
-  testWidgets('HomeScreen renders Arabic RTL duel title and all 4 mini-games', (tester) async {
+  testWidgets('HomeScreen renders Arabic RTL duel title and all 8 mini-games', (tester) async {
     final transport = FakeP2pTransport();
     await tester.pumpWidget(BtDuelApp(transport: transport));
     await tester.pumpAndSettle();
@@ -16,13 +16,19 @@ void main() {
     expect(find.text('ضد البوت'), findsOneWidget);
 
     final mainScrollable = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(find.text('سرعة البرق'), 200, scrollable: mainScrollable);
-    expect(find.text('سرعة البرق'), findsOneWidget);
-    expect(find.text('الحساب السريع'), findsOneWidget);
-
-    await tester.scrollUntilVisible(find.text('شد الحبل'), 200, scrollable: mainScrollable);
-    expect(find.text('شد الحبل'), findsOneWidget);
-    expect(find.text('ذاكرة الألوان'), findsOneWidget);
+    for (final title in [
+      'سرعة البرق',
+      'الحساب السريع',
+      'شد الحبل',
+      'ذاكرة الألوان',
+      'الألوان المخادعة',
+      'اصطياد الهدف',
+      'أسرع ترتيب',
+      'أكبر قيمة',
+    ]) {
+      await tester.scrollUntilVisible(find.text(title), 180, scrollable: mainScrollable);
+      expect(find.text(title), findsOneWidget);
+    }
 
     transport.dispose();
   });
@@ -39,7 +45,6 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(find.textContaining('الجولة 1'), findsOneWidget);
 
-    // Unmount widget cleanly so active timers are cancelled in dispose()
     await tester.pumpWidget(const SizedBox.shrink());
     transport.dispose();
   });

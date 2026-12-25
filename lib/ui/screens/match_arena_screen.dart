@@ -5,7 +5,11 @@ import '../../services/match_controller.dart';
 import '../../theme/app_theme.dart';
 import '../games/color_memory_game.dart';
 import '../games/fast_math_game.dart';
+import '../games/higher_or_lower_game.dart';
+import '../games/number_order_game.dart';
 import '../games/quick_reflex_game.dart';
+import '../games/stroop_clash_game.dart';
+import '../games/target_hunt_game.dart';
 import '../games/tug_of_war_game.dart';
 import '../widgets/countdown_overlay.dart';
 import '../widgets/scoreboard_bar.dart';
@@ -93,6 +97,14 @@ class _MatchArenaScreenState extends State<MatchArenaScreen> {
         return TugOfWarGame(controller: c);
       case MiniGameType.colorMemory:
         return ColorMemoryGame(controller: c);
+      case MiniGameType.stroopClash:
+        return StroopClashGame(controller: c);
+      case MiniGameType.targetHunt:
+        return TargetHuntGame(controller: c);
+      case MiniGameType.numberOrder:
+        return NumberOrderGame(controller: c);
+      case MiniGameType.higherOrLower:
+        return HigherOrLowerGame(controller: c);
     }
   }
 

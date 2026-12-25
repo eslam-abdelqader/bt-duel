@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// Compact newline-delimited JSON packet protocol exchanged over BLE GATT.
-/// Keys are intentionally short (`t`, `p`, `s`) to minimize BLE payload size
+/// Keys are intentionally short (`t`, `p`) to minimize BLE payload size
 /// and keep round-trip latency ultra-low.
 class GamePacket {
   const GamePacket({
@@ -44,34 +44,50 @@ class GamePacket {
 /// Packet type constants shared by Host and Guest.
 class PacketTypes {
   // Handshake & lobby
-  static const String hello = 'hi'; // { name, targetWins }
-  static const String ready = 'rd'; // { ready: bool }
-  static const String config = 'cf'; // { targetWins, games: [name] }
+  static const String hello = 'hi'; // { n, tw, g }
+  static const String ready = 'rd'; // { r: bool }
+  static const String config = 'cf'; // { tw, g: [name] }
   static const String ping = 'pg'; // { ts }
   static const String pong = 'po'; // { ts }
 
   // Match & round orchestration (Host -> Guest)
-  static const String matchStart = 'ms'; // { games, targetWins }
-  static const String roundPrep = 'rp'; // { round, game, countdownMs, data }
-  static const String roundGo = 'rg'; // { round, ts }
-  static const String roundResult = 'rr'; // RoundResult JSON + scores
-  static const String matchOver = 'mo'; // { winner, hostScore, guestScore, history }
-  static const String rematchReq = 'rm'; // { side }
+  static const String matchStart = 'ms'; // { tw, g }
+  static const String roundPrep = 'rp'; // { r, g, d }
+  static const String roundGo = 'rg'; // { r, ts }
+  static const String roundResult = 'rr'; // { res, hs, gs }
+  static const String matchOver = 'mo'; // { w, hs, gs, h }
+  static const String rematchReq = 'rm'; // { s }
   static const String leaveMatch = 'lv';
 
   // Quick Reflex
-  static const String reflexSignal = 'rxs'; // Host -> Guest: GREEN NOW!
-  static const String reflexTap = 'rxt'; // { ms, early: bool }
+  static const String reflexSignal = 'rxs';
+  static const String reflexTap = 'rxt';
 
   // Fast Math
-  static const String mathAnswer = 'ma'; // { ok: bool, score: int, qIdx: int }
-  static const String mathState = 'mst'; // Host -> Guest: { hs, gs }
+  static const String mathAnswer = 'ma';
+  static const String mathState = 'mst';
 
   // Tug of War
-  static const String tugPull = 'tp'; // Guest -> Host: { d: int }
-  static const String tugState = 'ts'; // Host -> Guest: { pos, surge, left }
+  static const String tugPull = 'tp';
+  static const String tugState = 'ts';
 
   // Color Memory
-  static const String memProgress = 'mp'; // { step, len, failed: bool, done: bool, ms }
-  static const String memState = 'mems'; // Host -> Guest: { hLen, gLen, hFail, gFail }
+  static const String memProgress = 'mp';
+  static const String memState = 'mems';
+
+  // Stroop Clash
+  static const String stroopProgress = 'sp'; // { sc, qi }
+  static const String stroopState = 'sst'; // { hs, gs }
+
+  // Target Hunt
+  static const String targetProgress = 'tg'; // { sc }
+  static const String targetState = 'tgst'; // { hs, gs }
+
+  // Number Order (1..12)
+  static const String orderProgress = 'op'; // { nx, done, ms }
+  static const String orderState = 'ost'; // { hn, gn }
+
+  // Higher or Lower
+  static const String compareProgress = 'cp'; // { sc, qi }
+  static const String compareState = 'cst'; // { hs, gs }
 }

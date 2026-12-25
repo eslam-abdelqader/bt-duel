@@ -28,7 +28,7 @@ enum MatchSide {
   draw,
 }
 
-/// Difficulty levels for Bot mode and math scaling.
+/// Difficulty levels for Bot mode and question scaling.
 enum Difficulty {
   easy('سهل', 1.0),
   medium('متوسط', 1.3),
@@ -39,7 +39,7 @@ enum Difficulty {
   final double factor;
 }
 
-/// The 4 competitive mini-games.
+/// The 8 competitive mini-games.
 enum MiniGameType {
   quickReflex(
     title: 'سرعة البرق',
@@ -72,6 +72,38 @@ enum MiniGameType {
     emoji: '🎨',
     icon: Icons.palette_rounded,
     accent: Color(0xFFFFD54F),
+  ),
+  stroopClash(
+    title: 'الألوان المخادعة',
+    shortTitle: 'المخادع',
+    subtitle: 'اضغط على «لون الحبر» مش الكلمة المكتوبة! أول 6 صح يفوز',
+    emoji: '🧠',
+    icon: Icons.psychology_rounded,
+    accent: Color(0xFF9D7BFF),
+  ),
+  targetHunt(
+    title: 'اصطياد الهدف',
+    shortTitle: 'الأهداف',
+    subtitle: 'اضغط الأهداف المضيئة والنجوم (⭐=2) وابعد عن القنابل (💣)!',
+    emoji: '🎯',
+    icon: Icons.gps_fixed_rounded,
+    accent: Color(0xFFFF7043),
+  ),
+  numberOrder(
+    title: 'أسرع ترتيب',
+    shortTitle: 'الترتيب',
+    subtitle: 'اضغط الأرقام من 1 إلى 12 بالترتيب أسرع من خصمك!',
+    emoji: '🔢',
+    icon: Icons.grid_view_rounded,
+    accent: Color(0xFF26C6DA),
+  ),
+  higherOrLower(
+    title: 'أكبر قيمة',
+    shortTitle: 'المقارنة',
+    subtitle: 'اختار الجهة الأكبر قيمة بسرعة (أو يساوي لو متساويين)!',
+    emoji: '⚖️',
+    icon: Icons.balance_rounded,
+    accent: Color(0xFFFFB300),
   );
 
   const MiniGameType({
@@ -120,8 +152,83 @@ class MathQuestion {
 
   factory MathQuestion.fromJson(Map<String, dynamic> json) => MathQuestion(
         expression: json['e'] as String,
-        answer: json['a'] as int,
+        answer: (json['a'] as num).toInt(),
         options: (json['o'] as List).map((v) => (v as num).toInt()).toList(),
+      );
+}
+
+/// Represents one Stroop Color Clash prompt: word index vs actual ink color index (0..3).
+class StroopQuestion {
+  const StroopQuestion({
+    required this.wordIndex,
+    required this.inkIndex,
+  });
+
+  final int wordIndex;
+  final int inkIndex;
+
+  Map<String, dynamic> toJson() => {'w': wordIndex, 'i': inkIndex};
+
+  factory StroopQuestion.fromJson(Map<String, dynamic> json) => StroopQuestion(
+        wordIndex: (json['w'] as num).toInt(),
+        inkIndex: (json['i'] as num).toInt(),
+      );
+}
+
+/// Kind of spawned cell inside Target Hunt.
+enum TargetKind {
+  normal, // +1
+  star, // +2
+  bomb, // -1
+}
+
+/// One deterministic spawn step for Target Hunt so both players see the exact same targets.
+class TargetSpawn {
+  const TargetSpawn({
+    required this.cell,
+    required this.kind,
+  });
+
+  final int cell; // 0..11 (4x3 grid)
+  final TargetKind kind;
+
+  Map<String, dynamic> toJson() => {'c': cell, 'k': kind.index};
+
+  factory TargetSpawn.fromJson(Map<String, dynamic> json) => TargetSpawn(
+        cell: (json['c'] as num).toInt(),
+        kind: TargetKind.values[(json['k'] as num).toInt().clamp(0, TargetKind.values.length - 1)],
+      );
+}
+
+/// One comparison pair for Higher or Lower Duel.
+class CompareQuestion {
+  const CompareQuestion({
+    required this.leftLabel,
+    required this.rightLabel,
+    required this.leftValue,
+    required this.rightValue,
+  });
+
+  final String leftLabel;
+  final String rightLabel;
+  final int leftValue;
+  final int rightValue;
+
+  /// -1 => left is greater, 1 => right is greater, 0 => equal.
+  int get winner => leftValue > rightValue ? -1 : (rightValue > leftValue ? 1 : 0);
+
+  Map<String, dynamic> toJson() => {
+        'll': leftLabel,
+        'rl': rightLabel,
+        'lv': leftValue,
+        'rv': rightValue,
+      };
+
+  factory CompareQuestion.fromJson(Map<String, dynamic> json) => CompareQuestion(
+        leftLabel: json['ll'] as String,
+        rightLabel: json['rl'] as String,
+        leftValue: (json['lv'] as num).toInt(),
+        rightValue: (json['rv'] as num).toInt(),
       );
 }
 
